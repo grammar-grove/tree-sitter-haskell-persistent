@@ -590,3 +590,60 @@ User
           (fields
             (variable)
             (variable)))))))
+
+================================================================================
+Entities indented beyond 255 columns
+================================================================================
+
+                                                                                                                                                                                                                                                                                                            Person
+                                                                                                                                                                                                                                                                                                                                name Text
+                                                                                                                                                                                                                                                                                                            Animal
+                                                                                                                                                                                                                                                                                                                                name Text
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))))
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type))))))
+
+================================================================================
+Unindented comments between fields
+================================================================================
+
+User
+  name Text
+-- email Text
+# CPP comment
+  age Int
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (comment)
+      (comment)
+      (field_definition
+        (variable)
+        (type_name
+          (type))))))

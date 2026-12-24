@@ -1,0 +1,8 @@
+User
+# <- definition.class
+    name Text
+#   ^ definition.field
+#        ^ reference.type
+    UniqueName name
+#   ^ definition.constant
+    deriving Show

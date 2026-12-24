@@ -64,10 +64,12 @@ static inline void skip(TSLexer *lexer) { lexer->advance(lexer, true); }
 
 static unsigned serialize(Scanner *scanner, char *buffer) {
   size_t size = 0;
-  for (int iter = 1; iter < scanner->indents.len &&
-                     size < TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
+  for (uint32_t iter = 1; iter < scanner->indents.len &&
+                          size + 2 <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
        ++iter) {
-    buffer[size++] = (char)scanner->indents.data[iter];
+    uint16_t indent = scanner->indents.data[iter];
+    buffer[size++] = (char)(indent & 0xff);
+    buffer[size++] = (char)(indent >> 8);
   }
   return size;
 }
@@ -76,14 +78,10 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
   VEC_CLEAR(scanner->indents);
   VEC_PUSH(scanner->indents, 0);
 
-  if (length > 0) {
-    size_t size = 0;
-
-    for (; size < length; size++) {
-      VEC_PUSH(scanner->indents, (unsigned char)buffer[size]);
-    }
-
-    assert(size == length);
+  for (unsigned size = 0; size + 2 <= length; size += 2) {
+    uint16_t indent = (uint16_t)((unsigned char)buffer[size] |
+                                 ((unsigned char)buffer[size + 1] << 8));
+    VEC_PUSH(scanner->indents, indent);
   }
 }
 
@@ -116,10 +114,23 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
       } else {
         return false;
       }
-    } else if (lexer->lookahead == 0) {
+    } else if (lexer->eof(lexer)) {
       indent_length = 0;
       found_end_of_line = true;
       break;
+    } else if (found_end_of_line &&
+               (lexer->lookahead == '#' || lexer->lookahead == '-')) {
+      // Comment lines take no part in the layout: look past them to the next
+      // line's indentation. mark_end above keeps them out of the token.
+      if (lexer->lookahead == '-') {
+        advance(lexer);
+        if (lexer->lookahead != '-') {
+          break;
+        }
+      }
+      while (lexer->lookahead != '\n' && !lexer->eof(lexer)) {
+        advance(lexer);
+      }
     } else {
       break;
     }
