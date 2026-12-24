@@ -413,7 +413,7 @@
     "fields": {
       "class": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "qualified_type",
@@ -425,6 +425,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "comma",
+          "named": true
+        }
+      ]
     }
   },
   {

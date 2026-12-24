@@ -3,6 +3,7 @@ const id = require("./grammar/id.js");
 const import_ = require("./grammar/import.js");
 const module_ = require("./grammar/module.js");
 const type = require("./grammar/type.js");
+const { parens, sep1 } = require("./grammar/util.js");
 
 const decimal = /[0-9][0-9_]*/;
 const exponent = /[eE][+-]?[0-9_]+/;
@@ -202,7 +203,11 @@ module.exports = grammar({
       ),
 
     // See deriving in tree-sitter-haskell/grammar/data.js for the complete syntax. Persistent only supports a list of class names
-    entity_deriving: ($) => seq("deriving", repeat1(field("class", $._qtyconid))),
+    entity_deriving: ($) =>
+      seq(
+        "deriving",
+        choice(repeat1(field("class", $._qtyconid)), parens(optional(sep1($.comma, field("class", $._qtyconid))))),
+      ),
 
     // Extra definitions that the haskell grammar depends on. In tree-sitter-haskell they are external and are defined in scanner.c.
     comma: (_) => ",",

@@ -647,3 +647,41 @@ User
         (variable)
         (type_name
           (type))))))
+
+================================================================================
+Parenthesized deriving list
+================================================================================
+
+Session
+  token Text
+  deriving (Show, Eq)
+
+Visit
+  path Text
+  deriving(Generic)
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (entity_deriving
+        (type)
+        (comma)
+        (type))))
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (entity_deriving
+        (type)))))
