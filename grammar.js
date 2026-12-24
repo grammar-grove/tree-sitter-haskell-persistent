@@ -13,15 +13,9 @@ const constructorId = /[\p{Lu}\p{Lt}][\p{L}\p{N}_']*/u;
 const variableId = /[\p{Ll}_][\p{L}\p{N}_']*/u;
 
 const decimal = /-?[0-9][0-9_]*/;
-const exponent = /[eE][+-]?[0-9_]+/;
 
-// The characters of a plain attribute; `=` separates a key from its value.
-const attributeName = /[\p{L}\p{N}_@\-\[\]':,~][\p{L}\p{N}_@.\-\[\]'"!:,~]*/u;
-
-// A parenthesized run, spaces included, nested up to three deep.
-const group1 = /\([^()\n]*\)/;
-const group2 = seq("(", repeat(choice(/[^()\n]/, group1)), ")");
-const group3 = seq("(", repeat(choice(/[^()\n]/, group2)), ")");
+// The characters of a plain attribute; `=` separates a key from its value and `\\(`, `\\)` are literal parentheses.
+const attributeName = /([\p{L}\p{N}_@\-\[\]':,~]|\\[()])([\p{L}\p{N}_@.\-\[\]'"!:,~]|\\[()])*/u;
 
 /**
  * Creates a rule to match one or more of the rules separated by a comma
@@ -40,7 +34,18 @@ module.exports = grammar({
 
   extras: ($) => [/\p{Zs}/u, /\t/, /\n/, /\r/, $.comment],
 
-  externals: ($) => [$._newline, $._indent, $._dedent, $._layout_start],
+  externals: ($) => [
+    $._newline,
+    $._indent,
+    $._dedent,
+    $._layout_start,
+    $._integer_value,
+    $._float_value,
+    $._text_value,
+    $.attribute_parenthetical,
+    $._named_key,
+    $._error_sentinel,
+  ],
 
   inline: ($) => [$._type_atom, $._field_name, $._qualified_tycon],
 
@@ -86,11 +91,25 @@ module.exports = grammar({
 
     extra_line: ($) => repeat1($._attribute),
 
+    // after `Id` a parenthesis opens the type; without a type the attributes cannot start with one
     surrogate_key: ($) =>
       seq(
         "Id",
-        optional(field("type", choice($.type_name, $.type_list, $.type_parens))),
-        optional(alias(repeat1($._attribute), $.attributes)),
+        optional(
+          choice(
+            seq(
+              field("type", choice($.type_name, $.type_list, $.type_parens)),
+              optional(alias(repeat1($._attribute), $.attributes)),
+            ),
+            alias($._untyped_id_attributes, $.attributes),
+          ),
+        ),
+      ),
+
+    _untyped_id_attributes: ($) =>
+      seq(
+        choice($.attribute_key_value, $.attribute_exclamation_mark, $.attribute_name, $.string),
+        repeat($._attribute),
       ),
 
     natural_key: ($) => seq("Primary", $._list_of_fields, optional(alias($._trailing_attributes, $.attributes))),
@@ -146,7 +165,8 @@ module.exports = grammar({
     _trailing_attributes: ($) =>
       seq(choice($.attribute_exclamation_mark, alias($._named_key_value, $.attribute_key_value)), repeat($._attribute)),
 
-    _named_key_value: ($) => seq(alias(choice("sql", "constraint"), $.attribute_name), $._assigned_value),
+    // `sql` or `constraint` directly before `=`; alone they are field names
+    _named_key_value: ($) => seq(alias($._named_key, $.attribute_name), $._assigned_value),
 
     _attribute: ($) =>
       choice(
@@ -161,28 +181,14 @@ module.exports = grammar({
 
     attribute_name: (_) => attributeName,
 
-    attribute_parenthetical: (_) => token(group3),
-
     attribute_key_value: ($) => seq($.attribute_name, $._assigned_value),
 
     _assigned_value: ($) =>
       seq(
         token.immediate("="),
         optional(
-          choice(
-            alias(token.immediate(decimal), $.integer),
-            alias(token.immediate(seq(decimal, choice(seq(/\.[0-9_]+/, optional(exponent)), exponent))), $.float),
-            alias($._value_text, $.string),
-          ),
+          choice(alias($._integer_value, $.integer), alias($._float_value, $.float), alias($._text_value, $.string)),
         ),
-      ),
-
-    _value_text: (_) =>
-      choice(
-        token.immediate(seq('"', repeat(choice(/[^\\"\n]/, /\\./)), '"')),
-        // an SQL literal with an optional cast
-        token.immediate(seq("'", repeat(choice(/[^\\'\n]/, /\\./, "''")), "'", optional(/::[\p{L}\p{N}_\[\]]+/u))),
-        token.immediate(seq(choice(/[^\s()'"]/, group3), repeat(choice(/[^\s()]/, group3)))),
       ),
 
     // a quoted attribute, deprecated by Persistent

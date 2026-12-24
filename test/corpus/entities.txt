@@ -827,3 +827,96 @@ Indented entities without fields
   (entity_definition
     (type_name
       (type))))
+
+================================================================================
+Deeply nested and quoted parentheses
+================================================================================
+
+Row
+  total Int default=coalesce(f(g(h(1, ')'))), 0) (a (b (c (d)) "(") e)
+  note Text default='it''s'::text
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string))
+          (attribute_parenthetical)))
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string)))))))
+
+================================================================================
+Escaped parentheses and fields named like attribute keys
+================================================================================
+
+Site
+  sql Text a\(b
+  constraint Int
+  UniqueSite sql constraint constraint=uniq_site
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_name)))
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (unique_constraint
+        (constructor)
+        (fields
+          (variable)
+          (variable))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string)))))))
+
+================================================================================
+Tabs count as one column
+================================================================================
+
+A
+ 	x Int
+  y Int
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (field_definition
+        (variable)
+        (type_name
+          (type))))))

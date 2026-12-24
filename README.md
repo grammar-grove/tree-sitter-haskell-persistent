@@ -18,15 +18,8 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
 
 ## Known limitations
 
-- Parenthesized runs in attributes and values nest at most three deep, and their parentheses must balance even
-  inside SQL strings: the lexer cannot count further.
-- The `\(` and `\)` escapes in a plain attribute are not recognized; they are rare and only Persistent uses them.
-- A tab counts as eight columns (Persistent counts one and warns about tabs), so mixing tabs and spaces can nest
-  lines differently.
-- An extra block cannot nest a further block, and `extra_line` is split into attributes rather than raw words.
-- A field named `sql` or `constraint` cannot appear in a `Primary`, unique or `Foreign` column list, where the word
-  starts the trailing attributes.
-- Lines that are not Persistent, such as `deriving Eq, Show` without parentheses, are errors.
+- Input Persistent rejects is not always rejected here, and `deriving Eq, Show` without parentheses, which it cannot
+  use, is an error.
 
 ## Develop
 

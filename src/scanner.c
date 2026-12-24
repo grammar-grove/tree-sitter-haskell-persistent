@@ -2,18 +2,26 @@
 #include "tree_sitter/parser.h"
 
 #include <string.h>
+#include <wctype.h>
 
 enum TokenType {
     NEWLINE,
     INDENT,
     DEDENT,
     LAYOUT_START,
+    INTEGER_VALUE,
+    FLOAT_VALUE,
+    TEXT_VALUE,
+    PARENTHETICAL,
+    NAMED_KEY,
+    ERROR_SENTINEL,
 };
 
 // indents[0] is the column of the outermost entities: a quasiquote body may be indented as a whole.
 typedef Array(uint16_t) Scanner;
 
-#define TAB_WIDTH 8
+// Persistent counts a tab as one column.
+#define TAB_WIDTH 1
 
 static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
 
@@ -49,11 +57,169 @@ static bool scan_layout_start(Scanner *scanner, TSLexer *lexer) {
     return true;
 }
 
+static bool at_end_of_line(TSLexer *lexer) {
+    return lexer->eof(lexer) || lexer->lookahead == '\n' || lexer->lookahead == '\r';
+}
+
+static bool is_blank(int32_t c) { return c == ' ' || c == '\t' || c == '\f'; }
+
+// Consumes a string up to its closing quote; false when the line ends first.
+static bool skip_quoted(TSLexer *lexer) {
+    int32_t quote = lexer->lookahead;
+    advance(lexer);
+    while (!at_end_of_line(lexer)) {
+        int32_t c = lexer->lookahead;
+        advance(lexer);
+        if (c == quote) {
+            return true;
+        }
+        if (c == '\\' && !at_end_of_line(lexer)) {
+            advance(lexer);
+        }
+    }
+    return false;
+}
+
+// Consumes a balanced parenthesized run at any depth; parentheses inside strings do not count.
+static bool skip_group(TSLexer *lexer) {
+    uint32_t depth = 0;
+    while (!at_end_of_line(lexer)) {
+        if (lexer->lookahead == '"' || lexer->lookahead == '\'') {
+            if (!skip_quoted(lexer)) {
+                return false;
+            }
+            continue;
+        }
+        int32_t c = lexer->lookahead;
+        advance(lexer);
+        if (c == '(') {
+            ++depth;
+        } else if (c == ')' && --depth == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// -?digits(.digits)?([eE][+-]?digits)?, fed one character at a time.
+typedef enum { NUM_START, NUM_SIGN, NUM_INT, NUM_DOT, NUM_FRACTION, NUM_E, NUM_E_SIGN, NUM_EXPONENT, NUM_NOT } Number;
+
+static Number step_number(Number state, int32_t c) {
+    bool digit = c >= '0' && c <= '9';
+    bool part = digit || c == '_';
+    switch (state) {
+    case NUM_START:
+        return digit ? NUM_INT : c == '-' ? NUM_SIGN : NUM_NOT;
+    case NUM_SIGN:
+        return digit ? NUM_INT : NUM_NOT;
+    case NUM_INT:
+        return part ? NUM_INT : c == '.' ? NUM_DOT : c == 'e' || c == 'E' ? NUM_E : NUM_NOT;
+    case NUM_DOT:
+        return part ? NUM_FRACTION : NUM_NOT;
+    case NUM_FRACTION:
+        return part ? NUM_FRACTION : c == 'e' || c == 'E' ? NUM_E : NUM_NOT;
+    case NUM_E:
+        return part ? NUM_EXPONENT : c == '+' || c == '-' ? NUM_E_SIGN : NUM_NOT;
+    case NUM_E_SIGN:
+    case NUM_EXPONENT:
+        return part ? NUM_EXPONENT : NUM_NOT;
+    default:
+        return NUM_NOT;
+    }
+}
+
+// The text right after `=`.
+static bool scan_value(TSLexer *lexer) {
+    lexer->result_symbol = TEXT_VALUE;
+    if (lexer->lookahead == '"' || lexer->lookahead == '\'') {
+        bool sql = lexer->lookahead == '\'';
+        if (!skip_quoted(lexer)) {
+            return false;
+        }
+        // an SQL literal, with `''` for a quote and an optional cast
+        while (sql && lexer->lookahead == '\'') {
+            if (!skip_quoted(lexer)) {
+                return false;
+            }
+        }
+        lexer->mark_end(lexer);
+        if (sql && lexer->lookahead == ':') {
+            advance(lexer);
+            if (lexer->lookahead == ':') {
+                advance(lexer);
+                while (iswalnum(lexer->lookahead) || lexer->lookahead == '_' || lexer->lookahead == '[' ||
+                       lexer->lookahead == ']') {
+                    advance(lexer);
+                }
+                lexer->mark_end(lexer);
+            }
+        }
+        return true;
+    }
+
+    Number number = NUM_START;
+    bool empty = true;
+    while (!at_end_of_line(lexer) && !is_blank(lexer->lookahead) && lexer->lookahead != ')') {
+        empty = false;
+        if (lexer->lookahead == '(') {
+            number = NUM_NOT;
+            if (!skip_group(lexer)) {
+                return false;
+            }
+            continue;
+        }
+        number = step_number(number, lexer->lookahead);
+        advance(lexer);
+    }
+    lexer->mark_end(lexer);
+    if (number == NUM_INT) {
+        lexer->result_symbol = INTEGER_VALUE;
+    } else if (number == NUM_FRACTION || number == NUM_EXPONENT) {
+        lexer->result_symbol = FLOAT_VALUE;
+    }
+    return !empty;
+}
+
+static bool scan_named_key(TSLexer *lexer) {
+    const char *word = lexer->lookahead == 's' ? "sql" : "constraint";
+    for (; *word; ++word) {
+        if (lexer->lookahead != *word) {
+            return false;
+        }
+        advance(lexer);
+    }
+    lexer->mark_end(lexer);
+    lexer->result_symbol = NAMED_KEY;
+    return lexer->lookahead == '=';
+}
+
 static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     lexer->mark_end(lexer);
 
     if (valid_symbols[LAYOUT_START] && !valid_symbols[NEWLINE]) {
         return scan_layout_start(scanner, lexer);
+    }
+
+    if (!valid_symbols[ERROR_SENTINEL]) {
+        if (valid_symbols[TEXT_VALUE] && !is_blank(lexer->lookahead) && !at_end_of_line(lexer)) {
+            return scan_value(lexer);
+        }
+        if (valid_symbols[PARENTHETICAL] || valid_symbols[NAMED_KEY]) {
+            while (is_blank(lexer->lookahead)) {
+                skip(lexer);
+            }
+            if (valid_symbols[PARENTHETICAL] && lexer->lookahead == '(') {
+                lexer->result_symbol = PARENTHETICAL;
+                if (!skip_group(lexer)) {
+                    return false;
+                }
+                lexer->mark_end(lexer);
+                return true;
+            }
+            if (valid_symbols[NAMED_KEY] && (lexer->lookahead == 's' || lexer->lookahead == 'c')) {
+                return scan_named_key(lexer);
+            }
+        }
     }
 
     bool found_end_of_line = false;

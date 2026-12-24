@@ -408,11 +408,6 @@
     }
   },
   {
-    "type": "string",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "surrogate_key",
     "named": true,
     "fields": {
@@ -750,6 +745,10 @@
   },
   {
     "type": "sql_constraint_name",
+    "named": true
+  },
+  {
+    "type": "string",
     "named": true
   },
   {
