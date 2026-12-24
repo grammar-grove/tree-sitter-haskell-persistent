@@ -685,3 +685,145 @@ Visit
           (type)))
       (entity_deriving
         (type)))))
+
+================================================================================
+Id column without a type, defaults with spaces and casts
+================================================================================
+
+Invoice
+  Id sql=invoice_key
+  state Text default='not sent'::text
+  total Int default=-1 sqltype=numeric(10, 2)
+  due Day default=(today + 30) (checked)
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (surrogate_key
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string))))
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string))))
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (integer))
+          (attribute_key_value
+            (attribute_name)
+            (string))))
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string))
+          (attribute_parenthetical))))))
+
+================================================================================
+Extra block
+================================================================================
+
+Shop
+  title Text
+  Labels
+    first second
+    third
+  city Text
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (extra_block
+        (constructor)
+        (extra_line
+          (attribute_name)
+          (attribute_name))
+        (extra_line
+          (attribute_name)))
+      (field_definition
+        (variable)
+        (type_name
+          (type))))))
+
+================================================================================
+Referenced Id column and no action
+================================================================================
+
+Line
+  order Int
+  Foreign Order OnDeleteNoAction fk_line order References Id
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))
+      (foreign_constraint
+        (type_name
+          (type))
+        (cascade_action)
+        (sql_constraint_name)
+        (fields
+          (variable))
+        (references
+          (fields
+            (variable)))))))
+
+================================================================================
+Indented entities without fields
+================================================================================
+
+    First
+    Second
+        name Text
+    Third
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type)))
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type)))))
+  (entity_definition
+    (type_name
+      (type))))

@@ -1,100 +1,53 @@
-const basic = require("./grammar/basic.js");
-const id = require("./grammar/id.js");
-const import_ = require("./grammar/import.js");
-const module_ = require("./grammar/module.js");
-const type = require("./grammar/type.js");
-const { parens, sep1 } = require("./grammar/util.js");
+/**
+ * @file Haskell Persistent entity definition grammar for tree-sitter
+ * @author Borys Lykah
+ * @author Amaan Qureshi <amaanq12@gmail.com>
+ * @license MIT
+ */
 
-const decimal = /[0-9][0-9_]*/;
+/// <reference types="tree-sitter-cli/dsl" />
+// @ts-check
+
+// The lexical rules follow Database.Persist.Quasi.Internal of yesodweb/persistent.
+const constructorId = /[\p{Lu}\p{Lt}][\p{L}\p{N}_']*/u;
+const variableId = /[\p{Ll}_][\p{L}\p{N}_']*/u;
+
+const decimal = /-?[0-9][0-9_]*/;
 const exponent = /[eE][+-]?[0-9_]+/;
-const attribute_name = /[\w@!-]+/;
+
+// The characters of a plain attribute; `=` separates a key from its value.
+const attributeName = /[\p{L}\p{N}_@\-\[\]':,~][\p{L}\p{N}_@.\-\[\]'"!:,~]*/u;
+
+// A parenthesized run, spaces included, nested up to three deep.
+const group1 = /\([^()\n]*\)/;
+const group2 = seq("(", repeat(choice(/[^()\n]/, group1)), ")");
+const group3 = seq("(", repeat(choice(/[^()\n]/, group2)), ")");
+
+/**
+ * Creates a rule to match one or more of the rules separated by a comma
+ *
+ * @param {Rule} rule
+ * @param {Rule} separator
+ *
+ * @return {SeqRule}
+ */
+function sep1(rule, separator) {
+  return seq(rule, repeat(seq(separator, rule)));
+}
 
 module.exports = grammar({
   name: "haskell_persistent",
 
-  /**
-   * These rules may occur anywhere in the grammar and don't have to be specified.
-   */
-  extras: ($) => [/\p{Zs}/, /\n/, /\r/, $.comment],
+  extras: ($) => [/\p{Zs}/u, /\t/, /\n/, /\r/, $.comment],
 
-  externals: ($) => [$._newline, $._indent, $._dedent],
+  externals: ($) => [$._newline, $._indent, $._dedent, $._layout_start],
 
-  precedences: (_) => [
-    ["context-empty", "con_unit"],
-    ["infix-type", "btype"],
-    ["function-type", "type"],
-    ["attribute-value-number-literal", "attribute-value-no-quotes-string"],
-  ],
+  inline: ($) => [$._type_atom, $._field_name, $._qualified_tycon],
 
-  inline: ($) => [
-    $._number,
-    $._stringly,
-    $._qvarid,
-    $._operator_minus,
-    $._qvarsym,
-    $._qvarsym_nominus,
-    $._var,
-    $._qvar,
-    $._tyvar,
-    $._qconid,
-    $._qconsym,
-    $._con,
-    $._conop,
-    $._qconop,
-    $._op,
-    $._qop_nominus,
-    $._gcon_literal,
-    $._gcon,
-    $._tyconid,
-    $._qtyconid,
-    $._qtyconsym,
-    $._qtycon,
-    $._gtycon,
-    $._simple_tycon,
-    $._simple_tyconop,
-    $._simple_qtyconop,
-    $._quantifiers,
-    $._tyfam_pat_prefix,
-    $._tyfam_pat_infix,
-    $._qualifying_module,
-  ],
+  word: ($) => $.variable,
 
-  conflicts: ($) => [
-    [$._atype, $.constraint],
-
-    /**
-     * Constraints and parenthesized types.
-     *
-     * data (A a) => A
-     * data (A a) %% A => A
-     *
-     * After the `a`, the closing paren is ambiguous.
-     */
-    [$._type_infix, $.constraint],
-
-    /**
-     * Same as `exp_apply`, but for types.
-     */
-    [$.type_apply, $._btype],
-    [$.type_apply],
-
-    /**
-     * Implicit parameters have slightly weird restrictions.
-     */
-    [$._type_or_implicit, $._context_constraints],
-
-    /**
-     * General kind signatures cause `(a :: k)` to be ambiguous.
-     * This problem might be solvable if `type.js` were to be refactored.
-     */
-    [$.annotated_type_variable, $.type_name],
-  ],
-
-  word: ($) => $._varid,
-
-  // Parsing type names and field names is based on tree-sitter-haskell, the rest is based on the parsing from Database.Persist.Quasi.Internal
   rules: {
-    persistent_definitions: ($) => repeat($.entity_definition),
+    persistent_definitions: ($) => seq(optional($._layout_start), repeat($.entity_definition)),
 
     entity_definition: ($) => seq($._entity_header, optional(seq($._indent, $.entity_body, $._dedent))),
 
@@ -102,125 +55,165 @@ module.exports = grammar({
 
     is_sum_marker: (_) => "+",
 
+    // declared before `attribute_name` so that they win a tie with it
+    constructor: (_) => constructorId,
+
+    variable: (_) => variableId,
+
     comment: (_) => /(#|--).*/,
 
-    _entity_name: ($) => $.type_name,
+    _entity_header: ($) =>
+      seq(optional($.is_sum_marker), field("name", $.type_name), alias(repeat($._attribute), $.attributes), $._newline),
+
+    _entity_line_definition: ($) =>
+      choice(
+        seq(
+          choice(
+            $.surrogate_key,
+            $.natural_key,
+            $.field_definition,
+            $.unique_constraint,
+            $.foreign_constraint,
+            $.entity_deriving,
+          ),
+          $._newline,
+        ),
+        $.extra_block,
+      ),
+
+    // A capitalized line followed by deeper indented lines, kept by Persistent as free-form text.
+    extra_block: ($) => seq(field("name", $.constructor), $._indent, repeat1(seq($.extra_line, $._newline)), $._dedent),
+
+    extra_line: ($) => repeat1($._attribute),
+
+    surrogate_key: ($) =>
+      seq(
+        "Id",
+        optional(field("type", choice($.type_name, $.type_list, $.type_parens))),
+        optional(alias(repeat1($._attribute), $.attributes)),
+      ),
+
+    natural_key: ($) => seq("Primary", $._list_of_fields, optional(alias($._trailing_attributes, $.attributes))),
 
     _field_name: ($) => $.variable,
 
-    _haskell_constraint_name: ($) => $.constructor,
-
-    // The attributes may follow the type. The _atype, as opposed to _type, ensures that attributes would not be mistaken for other types that are applied to the actual type.
-    // For example, "name Text Maybe" should be parsed as (with concise imaginary syntax) "name :: Text, has attribute Maybe", not "name :: Text Maybe".
-    _persistent_type: ($) => $._atype,
-
-    _entity_header: ($) =>
-      seq(
-        optional($.is_sum_marker),
-        field("name", $._entity_name),
-        alias(repeat($._entity_attribute), $.attributes),
-        $._newline,
-      ),
-
-    _entity_line_definition: ($) =>
-      seq(
-        choice($._entity_key, $.field_definition, $.unique_constraint, $.foreign_constraint, $.entity_deriving),
-        $._newline,
-      ),
-
-    _entity_key: ($) => choice($.surrogate_key, $.natural_key),
-
-    surrogate_key: ($) =>
-      seq("Id", field("type", $._persistent_type), optional(alias(repeat($._attribute), $.attributes))),
-
-    natural_key: ($) => seq("Primary", $._list_of_fields, optional($._list_of_attributes_unambiguous_start)),
-
     _list_of_fields: ($) => alias(repeat1($._field_name), $.fields),
-
-    _entity_attribute: ($) => $._attribute,
-
-    _field_attribute: ($) => $._attribute,
-
-    _attribute: ($) => choice($.attribute_key_value, $.attribute_exclamation_mark, $.attribute_name),
-
-    _attribute_unambiguous: ($) => choice($.attribute_exclamation_mark, alias($._attribute_sql, $.attribute_key_value)),
-
-    _attribute_sql: ($) => seq(alias("sql", $.attribute_name), "=", $._attribute_key_value_value),
-
-    _list_of_attributes_unambiguous_start: ($) =>
-      alias(seq($._attribute_unambiguous, repeat($._attribute)), $.attributes),
-
-    attribute_exclamation_mark: ($) => token(seq("!", token.immediate(attribute_name))),
-
-    attribute_key_value: ($) => seq($.attribute_name, "=", $._attribute_key_value_value),
-
-    _attribute_key_value_value: ($) =>
-      choice(
-        $._stringly,
-        alias(token(prec("attribute-value-number-literal", decimal)), $.integer),
-        alias(
-          token(
-            prec(
-              "attribute-value-number-literal",
-              seq(decimal, choice(seq(/\.[0-9_]+/, optional(exponent)), exponent)),
-            ),
-          ),
-          $.float,
-        ),
-        alias(token(prec("attribute-value-no-quotes-string", /[^\s]+/)), $.string),
-      ),
-
-    // Maybe, MigrationOnly, noreference, and others
-    attribute_name: (_) => attribute_name,
 
     field_definition: ($) =>
       seq(
         optional($._field_strictness_prefix),
         field("name", $._field_name),
-        field("type", $._persistent_type),
-        alias(repeat($._field_attribute), $.attributes),
+        field("type", $._type_atom),
+        alias(repeat($._attribute), $.attributes),
       ),
 
     _field_strictness_prefix: (_) => /[~!]/,
 
-    cascade_action: (_) => /(OnDelete|OnUpdate)(Cascade|Restrict|SetNull|SetDefault)/,
-
-    // Persistent has yet one more style of unique declaration that starts with a whole word "Unique". It has no examples or tests, and github code search finds no examples of it either.
     unique_constraint: ($) =>
-      seq($._haskell_constraint_name, $._list_of_fields, optional($._list_of_attributes_unambiguous_start)),
-
-    sql_constraint_name: (_) => /[a-zA-Z][\w]+/,
+      seq($.constructor, $._list_of_fields, optional(alias($._trailing_attributes, $.attributes))),
 
     foreign_constraint: ($) =>
       seq(
         "Foreign",
-        $._entity_name,
+        $.type_name,
         repeat($.cascade_action),
         $.sql_constraint_name,
         $._list_of_fields,
-        optional(seq("References", alias($._list_of_fields, $.references))),
-        optional($._list_of_attributes_unambiguous_start),
+        optional(seq("References", alias($._referenced_fields, $.references))),
+        optional(alias($._trailing_attributes, $.attributes)),
       ),
 
-    // See deriving in tree-sitter-haskell/grammar/data.js for the complete syntax. Persistent only supports a list of class names
+    // the referenced columns may include `Id`
+    _referenced_fields: ($) => alias(repeat1(choice($.variable, alias($.constructor, $.variable))), $.fields),
+
+    cascade_action: (_) => token(prec(1, /On(Delete|Update)(Cascade|Restrict|SetNull|SetDefault|NoAction)/)),
+
+    sql_constraint_name: (_) => /[a-zA-Z_]\w*/,
+
+    // Persistent derives a list of class names; the parenthesized Haskell form is accepted too.
     entity_deriving: ($) =>
       seq(
         "deriving",
-        choice(repeat1(field("class", $._qtyconid)), parens(optional(sep1($.comma, field("class", $._qtyconid))))),
+        choice(
+          repeat1(field("class", $._qualified_tycon)),
+          seq("(", optional(sep1(field("class", $._qualified_tycon), $.comma)), ")"),
+        ),
       ),
 
-    // Extra definitions that the haskell grammar depends on. In tree-sitter-haskell they are external and are defined in scanner.c.
     comma: (_) => ",",
-    _dot: (_) => ".",
-    // See https://www.haskell.org/onlinereport/haskell2010/haskellch2.html#x7-180002.4. The definitions below ignore the reserved operators for simplicity.
-    _varsym: (_) => /[!#$%&⋆+./<=>?@\|^~:]+/,
-    _consym: (_) => /:[!#$%&⋆+./<=>?@\|^~:-]+/,
-    _tyconsym: (_) => /[!#$%&⋆+./<=>?@\|^~:-]+/,
 
-    ...basic,
-    ...id,
-    ...import_,
-    ...module_,
-    ...type,
+    // After a list of fields only an explicit `!` attribute or a `sql=`/`constraint=` pair can start the attributes.
+    _trailing_attributes: ($) =>
+      seq(choice($.attribute_exclamation_mark, alias($._named_key_value, $.attribute_key_value)), repeat($._attribute)),
+
+    _named_key_value: ($) => seq(alias(choice("sql", "constraint"), $.attribute_name), $._assigned_value),
+
+    _attribute: ($) =>
+      choice(
+        $.attribute_key_value,
+        $.attribute_exclamation_mark,
+        $.attribute_name,
+        $.attribute_parenthetical,
+        $.string,
+      ),
+
+    attribute_exclamation_mark: (_) => token(seq("!", token.immediate(attributeName))),
+
+    attribute_name: (_) => attributeName,
+
+    attribute_parenthetical: (_) => token(group3),
+
+    attribute_key_value: ($) => seq($.attribute_name, $._assigned_value),
+
+    _assigned_value: ($) =>
+      seq(
+        token.immediate("="),
+        optional(
+          choice(
+            alias(token.immediate(decimal), $.integer),
+            alias(token.immediate(seq(decimal, choice(seq(/\.[0-9_]+/, optional(exponent)), exponent))), $.float),
+            alias($._value_text, $.string),
+          ),
+        ),
+      ),
+
+    _value_text: (_) =>
+      choice(
+        token.immediate(seq('"', repeat(choice(/[^\\"\n]/, /\\./)), '"')),
+        // an SQL literal with an optional cast
+        token.immediate(seq("'", repeat(choice(/[^\\'\n]/, /\\./, "''")), "'", optional(/::[\p{L}\p{N}_\[\]]+/u))),
+        token.immediate(seq(choice(/[^\s()'"]/, group3), repeat(choice(/[^\s()]/, group3)))),
+      ),
+
+    // a quoted attribute, deprecated by Persistent
+    string: (_) => token(seq('"', repeat(choice(/[^\\"\n]/, /\\./)), '"')),
+
+    _type_atom: ($) => choice($.type_name, $.type_parens, $.type_list, $.type_tuple, $.type_literal),
+
+    _type: ($) => choice($._type_atom, $.type_apply),
+
+    type_apply: ($) => seq($._type_atom, repeat1(choice($._type_atom, alias($._variable_type, $.type_name)))),
+
+    type_name: ($) => choice($._qualified_tycon, $.promoted),
+
+    _variable_type: ($) => alias($.variable, $.type_variable),
+
+    promoted: ($) => seq("'", $._qualified_tycon),
+
+    _qualified_tycon: ($) => choice(alias($.constructor, $.type), $.qualified_type),
+
+    qualified_type: ($) =>
+      seq(
+        repeat1(seq(alias($.constructor, $.module), token.immediate("."))),
+        alias(token.immediate(constructorId), $.type),
+      ),
+
+    type_parens: ($) => seq("(", choice($._type, alias($._variable_type, $.type_name)), ")"),
+
+    type_list: ($) => seq("[", choice($._type, alias($._variable_type, $.type_name)), "]"),
+
+    type_tuple: ($) => seq("(", $._type, repeat1(seq($.comma, $._type)), ")"),
+
+    type_literal: ($) => choice($.string, alias(token(decimal), $.integer)),
   },
 });
