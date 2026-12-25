@@ -968,3 +968,35 @@ User
 --------------------------------------------------------------------------------
 
 
+
+================================================================================
+Qualified field types are not split at the dot
+================================================================================
+
+User
+  ids M.Set
+  name T.Text sqltype=text
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (qualified_type
+            (module)
+            (type))))
+      (field_definition
+        (variable)
+        (type_name
+          (qualified_type
+            (module)
+            (type)))
+        (attributes
+          (attribute_key_value
+            (attribute_name)
+            (string)))))))

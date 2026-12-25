@@ -239,7 +239,8 @@ module.exports = grammar({
 
     qualified_type: ($) =>
       seq(
-        repeat1(seq(alias($.constructor, $.module), token.immediate("."))),
+        // the precedence keeps `M.T` from lexing as `M` and an attribute `.T`
+        repeat1(seq(alias($.constructor, $.module), token.immediate(prec(1, ".")))),
         alias(token.immediate(constructorId), $.type),
       ),
 
