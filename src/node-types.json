@@ -180,6 +180,10 @@
       "required": true,
       "types": [
         {
+          "type": "attributes",
+          "named": true
+        },
+        {
           "type": "extra_line",
           "named": true
         }

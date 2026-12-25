@@ -15,7 +15,7 @@ const variableId = /[\p{Ll}_][\p{L}\p{N}_']*/u;
 const decimal = /-?[0-9][0-9_]*/;
 
 // The characters of a plain attribute; `=` separates a key from its value and `\\(`, `\\)` are literal parentheses.
-const attributeName = /([\p{L}\p{N}_@\-\[\]':,~]|\\[()])([\p{L}\p{N}_@.\-\[\]'"!:,~]|\\[()])*/u;
+const attributeName = /([\p{L}\p{N}_@.\-\[\]':,~]|\\[()])([\p{L}\p{N}_@.\-\[\]'"!:,~]|\\[()])*/u;
 
 /**
  * Creates a rule to match one or more of the rules separated by a comma
@@ -48,6 +48,9 @@ module.exports = grammar({
   ],
 
   inline: ($) => [$._type_atom, $._field_name, $._qualified_tycon],
+
+  // Only the indented line after it tells an extra block header from a unique constraint.
+  conflicts: ($) => [[$.extra_block, $._list_of_fields]],
 
   word: ($) => $.variable,
 
@@ -87,7 +90,31 @@ module.exports = grammar({
       ),
 
     // A capitalized line followed by deeper indented lines, kept by Persistent as free-form text.
-    extra_block: ($) => seq(field("name", $.constructor), $._indent, repeat1(seq($.extra_line, $._newline)), $._dedent),
+    extra_block: ($) =>
+      prec.dynamic(
+        1,
+        seq(
+          field("name", $.constructor),
+          optional(alias($._extra_attributes, $.attributes)),
+          $._indent,
+          repeat1(seq($.extra_line, $._newline)),
+          $._dedent,
+        ),
+      ),
+
+    // Until the indented line, the words after the name also read as the fields of a unique constraint.
+    _extra_attributes: ($) =>
+      repeat1(
+        choice(
+          alias($.variable, $.attribute_name),
+          alias($._variable_key_value, $.attribute_key_value),
+          // after a field name the scanner reads `sql=` as the key of a unique constraint
+          alias($._named_key_value, $.attribute_key_value),
+          $._attribute,
+        ),
+      ),
+
+    _variable_key_value: ($) => seq(alias($.variable, $.attribute_name), $._assigned_value),
 
     extra_line: ($) => repeat1($._attribute),
 
@@ -153,9 +180,11 @@ module.exports = grammar({
     entity_deriving: ($) =>
       seq(
         "deriving",
-        choice(
-          repeat1(field("class", $._qualified_tycon)),
-          seq("(", optional(sep1(field("class", $._qualified_tycon), $.comma)), ")"),
+        optional(
+          choice(
+            repeat1(field("class", $._qualified_tycon)),
+            seq("(", optional(sep1(field("class", $._qualified_tycon), $.comma)), ")"),
+          ),
         ),
       ),
 

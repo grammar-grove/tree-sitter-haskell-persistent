@@ -164,7 +164,11 @@ static bool scan_value(TSLexer *lexer) {
         if (lexer->lookahead == '(') {
             number = NUM_NOT;
             if (!skip_group(lexer)) {
-                return false;
+                // Rejecting would rescan the line from every later `=(`, which is quadratic. No rule accepts this
+                // token, so it is still a parse error.
+                lexer->mark_end(lexer);
+                lexer->result_symbol = ERROR_SENTINEL;
+                return true;
             }
             continue;
         }

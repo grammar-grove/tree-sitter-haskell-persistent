@@ -920,3 +920,51 @@ A
         (variable)
         (type_name
           (type))))))
+
+================================================================================
+Empty deriving, extra block with attributes and attributes starting with a dot
+================================================================================
+
+User .json
+  name Text !.strict
+  deriving
+  Extra foo sql=bar
+      baz
+
+--------------------------------------------------------------------------------
+
+(persistent_definitions
+  (entity_definition
+    (type_name
+      (type))
+    (attributes
+      (attribute_name))
+    (entity_body
+      (field_definition
+        (variable)
+        (type_name
+          (type))
+        (attributes
+          (attribute_exclamation_mark)))
+      (entity_deriving)
+      (extra_block
+        (constructor)
+        (attributes
+          (attribute_name)
+          (attribute_key_value
+            (attribute_name)
+            (string)))
+        (extra_line
+          (attribute_name))))))
+
+================================================================================
+Unbalanced parenthesis in a value
+:error
+================================================================================
+
+User
+  name Text default=(a
+
+--------------------------------------------------------------------------------
+
+
